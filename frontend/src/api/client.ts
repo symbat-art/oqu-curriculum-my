@@ -74,6 +74,7 @@ export function generateMethodologistPack(params: {
   hours_delta?: number;
   threshold?: number;
   baseline_tol?: number;
+  custom_allocations?: Record<string, number>;
 }): Promise<MethodologistPackResponse> {
   return requestJson<MethodologistPackResponse>("/ai/methodologist-pack", {
     method: "POST",

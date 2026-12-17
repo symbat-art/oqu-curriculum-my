@@ -103,13 +103,18 @@ def _offline_classify_task(task_text: str, lang: LangCode, goals_meta: dict) -> 
         )
 
     # Heuristic classification aligned with RK TUP 5.1.2.14 - 5.1.2.18 & MODO A/B/C
-    if any(k in txt for k in ("сравн", "салыстыр", "<", ">", "больше", "меньше", "смешан", "аралас", "кто быстрее", "қайсысы")):
+    denominators = set(re.findall(r"/\s*(\d+)", txt))
+    has_operator = bool(re.search(r"\d\s*[+\-−–]\s*\d", txt))  # a hyphen in "из-за" is not subtraction
+    if len(denominators) > 1 and any(k in txt for k in ("осталось", "қалды")):
+        goal_code = "5.1.2.18"
+        conf = 0.9
+    elif re.search(r"сравн|салыстыр|[<>]|\bбольше\b|\bменьше\b|смешан|аралас|кто быстрее|қайсысы (жылдам|үлкен|кіші)", txt):
         goal_code = "5.1.2.16"
         conf = 0.96
     elif any(k in txt for k in ("одинаков", "бірдей")):
         goal_code = "5.1.2.17"
         conf = 0.95
-    elif any(k in txt for k in ("слож", "вычит", "сумм", "разност", "қосу", "азайту", "қосынды", "айырма", "+", "-")):
+    elif has_operator or any(k in txt for k in ("слож", "вычит", "сумм", "разност", "қосу", "азайту", "қосынды", "айырма")):
         if any(k in txt for k in ("разн", "әртүрлі", "осталось", "қалды", "маршрут", "пути", "жол")):
             goal_code = "5.1.2.18"
             conf = 0.94
@@ -117,10 +122,10 @@ def _offline_classify_task(task_text: str, lang: LangCode, goals_meta: dict) -> 
             denoms = set(re.findall(r"/\s*(\d+)", txt))
             goal_code = "5.1.2.18" if len(denoms) > 1 else "5.1.2.17"
             conf = 0.92
-    elif any(k in txt for k in ("сократ", "қысқарт", "основное свойство", "негізгі қасиет", "равна дроби", "тең")):
+    elif any(k in txt for k in ("сократ", "қысқарт", "основное свойство", "негізгі қасиет", "равна дроби")) or re.search(r"\bтең\b", txt):
         goal_code = "5.1.2.14"
         conf = 0.95
-    elif any(k in txt for k in ("ноз", "нок", "общ", "знаменател", "ортақ бөлім", "жаңа", "екоб")):
+    elif any(k in txt for k in ("ноз", "нок", "общ", "знаменател", "ортақ бөлім", "жаңа", "екоб")) or re.search(r"бөлім\w* келтір", txt):
         goal_code = "5.1.2.15"
         conf = 0.93
     else:
@@ -293,6 +298,11 @@ def _extract_verified_numbers(
         "donor_hours_after": donor_row.hours_after,
         "total_hours_before": rebalance.total_hours_before,
         "total_hours_after": rebalance.total_hours_after,
+        "plan_changes": [
+            {"goal": g.goal_code, "before": g.hours_before, "after": g.hours_after}
+            for g in rebalance.goals_plan
+            if g.hours_diff != 0
+        ],
         "naive_winner": comparison.naive_winner,
         "fair_match_winner": comparison.fair_match_winner,
         "simpson_reversal": comparison.simpson_reversal_detected,
@@ -319,37 +329,37 @@ def _extract_verified_numbers(
     }
 
 
-def _build_lesson_stages(goal_code: str, lang: LangCode, winner_label: str) -> list[LessonStage]:
+def _build_lesson_stages(goal_code: str, lang: LangCode) -> list[LessonStage]:
     """Goal-specific 45-minute lesson plans (RU/KZ) aligned to MODO A -> B -> C progression."""
     if lang == "kz":
         plans_kz: dict[str, list[LessonStage]] = {
             "5.1.2.14": [
                 LessonStage(time_range="0–10 мин", title="Бөлшектің негізгі қасиетін еске түсіру", modo_level="A деңгейі (ББЖМ)", activity="ЕҮОБ табу және қарапайым бөлшектерді (12/18, 24/36) қысқарту бойынша экспресс-тексеру."),
-                LessonStage(time_range="10–30 мин", title=f"Қысқартылмайтын бөлшек алгоритмі ({winner_label} әдістемесі)", modo_level="B деңгейі (ББЖМ)", activity="Тең бөлшектер тізбегін құру және берілген эталонмен (2/3, 3/4) сәйкестікті дәлелдеу."),
+                LessonStage(time_range="10–30 мин", title=f"Қысқартылмайтын бөлшек алгоритмі", modo_level="B деңгейі (ББЖМ)", activity="Тең бөлшектер тізбегін құру және берілген эталонмен (2/3, 3/4) сәйкестікті дәлелдеу."),
                 LessonStage(time_range="30–40 мин", title="Мәтіндік практикалық есеп", modo_level="C деңгейі (ББЖМ)", activity="Бөліктерді қысқартып, салыстырмалы үлесті анықтау (оқу сауаттылығымен байланыс)."),
                 LessonStage(time_range="40–45 мин", title="Шығыс микро-кесінді", modo_level="Бақылау (A/B)", activity="5.1.2.14 мақсатын бекітуге арналған 3 тапсырма және рефлексия."),
             ],
             "5.1.2.15": [
                 LessonStage(time_range="0–10 мин", title="ЕКОЕ және толықтауыш көбейткіш диагностикасы", modo_level="A деңгейі (ББЖМ)", activity="3/4 пен 5/6 бөлшектерін ортақ бөлімге келтірудегі типтік қателерді талдау."),
-                LessonStage(time_range="10–30 мин", title=f"Жаңа бөлімге келтіру алгоритмі ({winner_label} әдістемесі)", modo_level="B деңгейі (ББЖМ)", activity="Уақыт пен өлшем бірліктерін (сағат → минут, бөлімі 60) қолданып ортақ бөлімге келтіру."),
+                LessonStage(time_range="10–30 мин", title=f"Жаңа бөлімге келтіру алгоритмі", modo_level="B деңгейі (ББЖМ)", activity="Уақыт пен өлшем бірліктерін (сағат → минут, бөлімі 60) қолданып ортақ бөлімге келтіру."),
                 LessonStage(time_range="30–40 мин", title="Қолданбалы модельдеу есебі", modo_level="C деңгейі (ББЖМ)", activity="Әртүрлі масштабтағы үлестерді ортақ бөлім арқылы бір жүйеге келтіру."),
                 LessonStage(time_range="40–45 мин", title="Шығыс микро-кесінді", modo_level="Бақылау (A/B)", activity="5.1.2.15 мақсаты бойынша 3 жылдам тапсырма және кері байланыс."),
             ],
             "5.1.2.16": [
                 LessonStage(time_range="0–10 мин", title="Типтік қателерді экспресс-диагностикалау", modo_level="A деңгейі (ББЖМ)", activity="Ортақ бөлімге келтірмей тек бөлімдеріне қарап салыстыру қатесін анықтау (3/7 және 5/8)."),
-                LessonStage(time_range="10–30 мин", title=f"ЕКОБ алгоритмі және визуалды модельдеу ({winner_label} әдістемесі)", modo_level="B деңгейі (ББЖМ)", activity="Жай бөлшектер мен аралас сандарды (2 3/4 және 2 5/6) салыстырудың 3 қадамдық алгоритмі."),
+                LessonStage(time_range="10–30 мин", title=f"ЕКОБ алгоритмі және визуалды модельдеу", modo_level="B деңгейі (ББЖМ)", activity="Жай бөлшектер мен аралас сандарды (2 3/4 және 2 5/6) салыстырудың 3 қадамдық алгоритмі."),
                 LessonStage(time_range="30–40 мин", title="Мәтіндік қолданбалы есеп (оқу сауаттылығы фокус)", modo_level="C деңгейі (ББЖМ)", activity="Екі шебердің өнімділігін бөлшектер арқылы салыстыру (ББЖМ-2024 ұсынымы)."),
                 LessonStage(time_range="40–45 мин", title="Шығыс микро-кесінді", modo_level="Бақылау (A/B)", activity="5.1.2.16 мақсатын жабуға арналған 3 тапсырма және рефлексия."),
             ],
             "5.1.2.17": [
                 LessonStage(time_range="0–10 мин", title="Бірдей бөлімді бөлшектермен жылдам жаттығу", modo_level="A деңгейі (ББЖМ)", activity="4/15 + 7/15 − 2/15 түріндегі есептерде бөлімді қоспау ережесін бекіту."),
-                LessonStage(time_range="10–30 мин", title=f"Нәтижені қысқарту және аралас санға айналдыру ({winner_label})", modo_level="B деңгейі (ББЖМ)", activity="Қосынды мен айырманы қысқартылмайтын түрге дейін жеткізу."),
+                LessonStage(time_range="10–30 мин", title=f"Нәтижені қысқарту және аралас санға айналдыру", modo_level="B деңгейі (ББЖМ)", activity="Қосынды мен айырманы қысқартылмайтын түрге дейін жеткізу."),
                 LessonStage(time_range="30–40 мин", title="Мәтіндік есеп", modo_level="C деңгейі (ББЖМ)", activity="Бір бүтіннің үлестерін қосу және қалдығын табу."),
                 LessonStage(time_range="40–45 мин", title="Шығыс микро-кесінді", modo_level="Бақылау (A/B)", activity="5.1.2.17 бойынша 3 бақылау тапсырмасы."),
             ],
             "5.1.2.18": [
                 LessonStage(time_range="0–10 мин", title="Ортақ бөлім табудағы олқылықты тексеру", modo_level="A деңгейі (ББЖМ)", activity="5/6 + 3/8 есебінде ЕКОБ және толықтауыш көбейткіштерді тексеру."),
-                LessonStage(time_range="10–30 мин", title=f"Әртүрлі бөлімді қосу/азайту алгоритмі ({winner_label} әдістемесі)", modo_level="B деңгейі (ББЖМ)", activity="Қадамдық алгоритм: ЕКОБ → жаңа алымдар → амал → қысқарту."),
+                LessonStage(time_range="10–30 мин", title=f"Әртүрлі бөлімді қосу/азайту алгоритмі", modo_level="B деңгейі (ББЖМ)", activity="Қадамдық алгоритм: ЕКОБ → жаңа алымдар → амал → қысқарту."),
                 LessonStage(time_range="30–40 мин", title="2 амалдан тұратын мәтіндік есеп", modo_level="C деңгейі (ББЖМ)", activity="Жолдың 2/5 және 3/8 бөлігін қосып, қалған бөлігін анықтау."),
                 LessonStage(time_range="40–45 мин", title="Шығыс микро-кесінді", modo_level="Бақылау (A/B)", activity="5.1.2.18 мақсаты бойынша 3 қорытынды тапсырма."),
             ],
@@ -359,31 +369,31 @@ def _build_lesson_stages(goal_code: str, lang: LangCode, winner_label: str) -> l
     plans_ru: dict[str, list[LessonStage]] = {
         "5.1.2.14": [
             LessonStage(time_range="0–10 мин", title="Экспресс-диагностика основного свойства дроби", modo_level="Уровень A (МОДО)", activity="Разбор типичных ошибок при поиске НОД и сокращении дробей (12/18, 24/36)."),
-            LessonStage(time_range="10–30 мин", title=f"Алгоритм приведения к несократимому виду (методика «{winner_label}»)", modo_level="Уровень B (МОДО)", activity="Определение равных дробей в серии (18/27, 14/21, 16/28 vs 2/3) с обоснованием."),
+            LessonStage(time_range="10–30 мин", title=f"Алгоритм приведения к несократимому виду", modo_level="Уровень B (МОДО)", activity="Определение равных дробей в серии (18/27, 14/21, 16/28 vs 2/3) с обоснованием."),
             LessonStage(time_range="30–40 мин", title="Прикладная текстовая задача на доли", modo_level="Уровень C (МОДО)", activity="Моделирование части от целого и сокращение результата с разбором формулировки условия."),
             LessonStage(time_range="40–45 мин", title="Выходной микро-срез из 3 заданий", modo_level="Контроль (A/B)", activity="Быстрая самопроверка закрытия цели 5.1.2.14 и фиксация прогресса."),
         ],
         "5.1.2.15": [
             LessonStage(time_range="0–10 мин", title="Экспресс-диагностика НОК и дополнительных множителей", modo_level="Уровень A (МОДО)", activity="Разбор ошибок при приведении 3/4 и 5/6 к наименьшему общему знаменателю."),
-            LessonStage(time_range="10–30 мин", title=f"Отработка приведения к новому знаменателю (методика «{winner_label}»)", modo_level="Уровень B (МОДО)", activity="Практический перевод долей часа (3/5 ч, 7/12 ч) к знаменателю 60 (минуты)."),
+            LessonStage(time_range="10–30 мин", title=f"Отработка приведения к новому знаменателю", modo_level="Уровень B (МОДО)", activity="Практический перевод долей часа (3/5 ч, 7/12 ч) к знаменателю 60 (минуты)."),
             LessonStage(time_range="30–40 мин", title="Прикладная задача на единый масштаб", modo_level="Уровень C (МОДО)", activity="Сведение разнородных долей в текстовой задаче к общему знаменателю."),
             LessonStage(time_range="40–45 мин", title="Выходной микро-срез из 3 заданий", modo_level="Контроль (A/B)", activity="Контрольная проверка цели 5.1.2.15 перед переходом к сравнению дробей."),
         ],
         "5.1.2.16": [
             LessonStage(time_range="0–10 мин", title="Экспресс-диагностика типичной ошибки", modo_level="Уровень A (МОДО)", activity="Разбор когнитивной ловушки: почему нельзя сравнивать дроби по большему знаменателю без приведения к НОЗ (3/7 vs 5/8)."),
-            LessonStage(time_range="10–30 мин", title=f"Алгоритм НОЗ и визуальные модели (по методике «{winner_label}»)", modo_level="Уровень B (МОДО)", activity="Отработка 3-шагового алгоритма НОК знаменателей и сравнения смешанных чисел (2 3/4 vs 2 5/6) в парах."),
+            LessonStage(time_range="10–30 мин", title=f"Алгоритм НОЗ и визуальные модели", modo_level="Уровень B (МОДО)", activity="Отработка 3-шагового алгоритма НОК знаменателей и сравнения смешанных чисел (2 3/4 vs 2 5/6) в парах."),
             LessonStage(time_range="30–40 мин", title="Прикладная текстовая задача (фокус на читательской грамотности)", modo_level="Уровень C (МОДО)", activity="Смысловое чтение условия и математическое моделирование (сравнение производительности мастеров, рекомендация МОДО-2024)."),
             LessonStage(time_range="40–45 мин", title="Выходной микро-срез из 3 заданий", modo_level="Контроль (A/B)", activity="Быстрая самопроверка закрытия цели 5.1.2.16 и фиксация индивидуального прогресса класса."),
         ],
         "5.1.2.17": [
             LessonStage(time_range="0–10 мин", title="Разминка на сложение/вычитание с одинаковым знаменателем", modo_level="Уровень A (МОДО)", activity="Проверка базового правила (знаменатель не складывается) на примере 4/15 + 7/15 − 2/15."),
-            LessonStage(time_range="10–30 мин", title=f"Упрощение ответа и выделение целой части (методика «{winner_label}»)", modo_level="Уровень B (МОДО)", activity="Отработка сокращения итоговой дроби и перевода неправильной дроби в смешанное число."),
+            LessonStage(time_range="10–30 мин", title=f"Упрощение ответа и выделение целой части", modo_level="Уровень B (МОДО)", activity="Отработка сокращения итоговой дроби и перевода неправильной дроби в смешанное число."),
             LessonStage(time_range="30–40 мин", title="Текстовая задача на части целого", modo_level="Уровень C (МОДО)", activity="Решение практической задачи на суммирование долей и нахождение остатка."),
             LessonStage(time_range="40–45 мин", title="Выходной микро-срез из 3 заданий", modo_level="Контроль (A/B)", activity="Фиксация устойчивого освоения цели 5.1.2.17."),
         ],
         "5.1.2.18": [
             LessonStage(time_range="0–10 мин", title="Проверка пререквизита НОЗ", modo_level="Уровень A (МОДО)", activity="Экспресс-повторение нахождения НОЗ и дополнительных множителей на примере 5/6 + 3/8."),
-            LessonStage(time_range="10–30 мин", title=f"Пошаговый алгоритм сложения и вычитания (методика «{winner_label}»)", modo_level="Уровень B (МОДО)", activity="Цепочка действий: НОЗ → новые числители → операция → сокращение результата (7/10 − 2/15)."),
+            LessonStage(time_range="10–30 мин", title=f"Пошаговый алгоритм сложения и вычитания", modo_level="Уровень B (МОДО)", activity="Цепочка действий: НОЗ → новые числители → операция → сокращение результата (7/10 − 2/15)."),
             LessonStage(time_range="30–40 мин", title="Текстовая задача в 2 действия", modo_level="Уровень C (МОДО)", activity="Задача о маршруте туриста (2/5 и 3/8 пути): сложение с разными знаменателями и вычитание из единицы."),
             LessonStage(time_range="40–45 мин", title="Выходной микро-срез из 3 заданий", modo_level="Контроль (A/B)", activity="Самопроверка закрытия цели 5.1.2.18."),
         ],
@@ -447,6 +457,17 @@ def _offline_methodologist_pack(
         else f" [Дереккөз: {v['dataset_source']}; сағат болжамы — α=0.75 сценарийлік бағасы.]"
     )
 
+    # The memo must describe the plan that is actually on screen
+    changes = v["plan_changes"]
+    moved = {c["goal"]: c["after"] - c["before"] for c in changes}
+    is_simple_transfer = (
+        len(moved) == 2
+        and moved.get(v["target_goal"], 0) > 0
+        and moved.get(v["donor_goal"], 0) == -moved.get(v["target_goal"], 0)
+    )
+    changes_ru = "; ".join(f"{c['goal']}: {c['before']} ч → {c['after']} ч" for c in changes)
+    changes_kz = "; ".join(f"{c['goal']}: {c['before']} сағ → {c['after']} сағ" for c in changes)
+
     unlocks_list = v.get("target_unlocks") or []
     unlocks_ru = f" (влияет на зависимые цели: {', '.join(unlocks_list)})" if unlocks_list else ""
     unlocks_kz = f" (тәуелді мақсаттар: {', '.join(unlocks_list)})" if unlocks_list else ""
@@ -464,12 +485,10 @@ def _offline_methodologist_pack(
         else "Барлық сыныптарда таңдама көлемі жеткілікті (n ≥ 15)."
     )
 
-    lesson_winner_label = fair_label if v.get("fair_match_winner") not in (None, "Inconclusive") else naive_label
-
     if lang == "kz":
         if v["pair_id"]:
             lead_kz = (
-                f"Шикі орташа бойынша {naive_label} алда көрінгенімен (Симпсон парадоксы), "
+                f"Шикі орташа бойынша {naive_label} алда көрінгенімен, ол бастапқы деңгей айырмасын ескермейді. "
                 if v["simpson_reversal"]
                 else f"Шикі орташа да, FairMatch те {fair_label} артықшылығын растайды: "
             )
@@ -481,6 +500,26 @@ def _offline_methodologist_pack(
             )
         else:
             fairmatch_text = f"Салыстырмалы жұп табылмады. {small_note_kz}"
+
+        advice_kz = (
+            f"Жалпы сағат бюджетін бұзбай ({v['total_hours_before']} сағ = {v['total_hours_after']} сағ) "
+            f"{delta_h} қайталау сағатын қайта бөлу ұсынылады."
+        )
+        decision_kz = (
+            f"Шешім (МЖМБС сақталған): {v['donor_goal']} тақырыбынан {delta_h} сағат ({v['donor_hours_before']} → {v['donor_hours_after']} сағ; "
+            f"болжамды сақталу {v['donor_mastery_after']}%) {v['target_goal']} мақсатына берілсін ({v['target_hours_before']} → {v['target_hours_after']} сағ). "
+            f"Жалпы бөлім бюджеті өзгеріссіз: {v['total_hours_before']} сағ = {v['total_hours_after']} сағ. "
+            f"{v['target_goal']} бойынша болжамды меңгеру: {v['target_mastery_before']}% → {v['target_mastery_after']}% (+{v['target_students_gained']} оқушы)."
+        )
+        if not changes:
+            advice_kz = "Қайталау сағаттарының жоспары өзгертілмеген."
+            decision_kz = f"Сағат ауыстырылған жоқ. Бюджет: {v['total_hours_before']} сағ = {v['total_hours_after']} сағ."
+        elif not is_simple_transfer:
+            advice_kz = "Қайталау сағаттары әдіскердің жоспары бойынша қайта бөлінді."
+            decision_kz = (
+                f"Жоспардағы өзгерістер: {changes_kz}. Бюджет: {v['total_hours_before']} сағ = {v['total_hours_after']} сағ. "
+                f"{v['target_goal']} бойынша болжам: {v['target_mastery_before']}% → {v['target_mastery_after']}%."
+            )
 
         return MethodologistPackResponse(
             lang="kz",
@@ -495,8 +534,7 @@ def _offline_methodologist_pack(
             memo_summary=(
                 f"5-сыныптардағы (n={v['total_students']} оқушы, {v['total_classes']} сынып) диагностика қорытындысы бойынша "
                 f"{v['target_goal']} («{v['target_title_kz']}») мақсатын меңгеру үлесі {v['target_mastery_before']}% құрады "
-                f"(шекті мән ≥ {v['threshold']} балл){unlocks_kz}. Жалпы сағат бюджетін бұзбай "
-                f"({v['total_hours_before']} сағ = {v['total_hours_after']} сағ) {delta_h} қайталау сағатын қайта бөлу ұсынылады.{demo_notice_kz}"
+                f"(шекті мән ≥ {v['threshold']} балл){unlocks_kz}. {advice_kz}{demo_notice_kz}"
             ),
             key_findings=[
                 f"Мақсатты тақырып: {v['target_goal']} — меңгеру {v['target_mastery_before']}% (n={v['total_students']}){unlocks_kz}.",
@@ -504,22 +542,17 @@ def _offline_methodologist_pack(
                 f"Донор тақырып: {v['donor_goal']} («{v['donor_title_kz']}») — меңгеру {v['donor_mastery_before']}% ({v['donor_hours_before']} сағ қайталау).",
             ],
             fairmatch_verdict=fairmatch_text,
-            ktp_decision=(
-                f"Шешім (МЖМБС сақталған): {v['donor_goal']} тақырыбынан {delta_h} сағат ({v['donor_hours_before']} → {v['donor_hours_after']} сағ; "
-                f"болжамды сақталу {v['donor_mastery_after']}%) {v['target_goal']} мақсатына берілсін ({v['target_hours_before']} → {v['target_hours_after']} сағ). "
-                f"Жалпы бөлім бюджеті өзгеріссіз: {v['total_hours_before']} сағ = {v['total_hours_after']} сағ. "
-                f"{v['target_goal']} бойынша болжамды меңгеру: {v['target_mastery_before']}% → {v['target_mastery_after']}% (+{v['target_students_gained']} оқушы)."
-            ),
+            ktp_decision=decision_kz,
             lesson_title=f"45 минуттық қайталау сабағының жоспары ({v['target_goal']})",
             lesson_goal=f"{v['target_title_kz']} (ББЖМ-2024: A → B → C деңгейлері және оқу сауаттылығымен байланыс)",
-            lesson_stages=_build_lesson_stages(v["target_goal"], "kz", lesson_winner_label),
+            lesson_stages=_build_lesson_stages(v["target_goal"], "kz"),
             verified_numbers=v,
         )
 
     # Russian dynamic template
     if v["pair_id"]:
         lead_ru = (
-            f"Хотя на сырых средних лидирует {naive_label} (эффект парадокса Симпсона), в режиме FairMatch "
+            f"Хотя на сырых средних лидирует {naive_label}, итоговый балл не учитывает разный старт классов. В режиме FairMatch "
             if v["simpson_reversal"]
             else f"И сырые данные, и FairMatch указывают на преимущество «{fair_label}»: "
         )
@@ -531,6 +564,27 @@ def _offline_methodologist_pack(
         )
     else:
         fairmatch_text_ru = f"Сопоставимая пара классов не сформирована. {small_note_ru}"
+
+    advice_ru = (
+        f"Рекомендуется перераспределить {_format_hours_ru(delta_h)} повторения без нарушения общего бюджета "
+        f"часов ТУП ({v['total_hours_before']} ч = {v['total_hours_after']} ч)."
+    )
+    decision_ru = (
+        f"Управленческое решение (баланс ГОСО сохранён): перенести {_format_hours_ru(delta_h)} повторения с темы-донора {v['donor_goal']} "
+        f"({v['donor_hours_before']} ч → {v['donor_hours_after']} ч; прогноз удержания {v['donor_mastery_after']}%) на цель "
+        f"{v['target_goal']} ({v['target_hours_before']} ч → {v['target_hours_after']} ч). Суммарный бюджет часов повторения неизменен: "
+        f"{v['total_hours_before']} ч = {v['total_hours_after']} ч. Прогноз освоения {v['target_goal']}: "
+        f"{v['target_mastery_before']}% → {v['target_mastery_after']}% (+{v['target_students_gained']} уч.)."
+    )
+    if not changes:
+        advice_ru = "План часов повторения не изменён."
+        decision_ru = f"Часы не переносились. Бюджет: {v['total_hours_before']} ч = {v['total_hours_after']} ч."
+    elif not is_simple_transfer:
+        advice_ru = "Часы повторения перераспределены по плану методиста."
+        decision_ru = (
+            f"Изменения плана: {changes_ru}. Бюджет: {v['total_hours_before']} ч = {v['total_hours_after']} ч. "
+            f"Прогноз по {v['target_goal']}: {v['target_mastery_before']}% → {v['target_mastery_after']}%."
+        )
 
     return MethodologistPackResponse(
         lang="ru",
@@ -545,8 +599,7 @@ def _offline_methodologist_pack(
         memo_summary=(
             f"По результатам внутришкольной диагностики в формате МОДО в 5-х классах (n={v['total_students']} учеников, "
             f"{v['total_classes']} класса) по цели {v['target_goal']} («{v['target_title_ru']}») порога освоения ≥ {v['threshold']} баллов "
-            f"достигли {v['target_mastery_before']}% обучающихся{unlocks_ru}. Рекомендуется перераспределить {_format_hours_ru(delta_h)} "
-            f"повторения без нарушения общего бюджета часов ТУП ({v['total_hours_before']} ч = {v['total_hours_after']} ч).{demo_notice_ru}"
+            f"достигли {v['target_mastery_before']}% обучающихся{unlocks_ru}. {advice_ru}{demo_notice_ru}"
         ),
         key_findings=[
             f"Целевая тема: {v['target_goal']} — освоение {v['target_mastery_before']}% (n={v['total_students']}){unlocks_ru}.",
@@ -554,16 +607,10 @@ def _offline_methodologist_pack(
             f"Тема-донор: {v['donor_goal']} («{v['donor_title_ru']}») освоена на уровне {v['donor_mastery_before']}% при {v['donor_hours_before']} ч повторения.",
         ],
         fairmatch_verdict=fairmatch_text_ru,
-        ktp_decision=(
-            f"Управленческое решение (баланс ГОСО сохранён): перенести {_format_hours_ru(delta_h)} повторения с темы-донора {v['donor_goal']} "
-            f"({v['donor_hours_before']} ч → {v['donor_hours_after']} ч; прогноз удержания {v['donor_mastery_after']}%) на цель "
-            f"{v['target_goal']} ({v['target_hours_before']} ч → {v['target_hours_after']} ч). Суммарный бюджет часов повторения неизменен: "
-            f"{v['total_hours_before']} ч = {v['total_hours_after']} ч. Прогноз освоения {v['target_goal']}: "
-            f"{v['target_mastery_before']}% → {v['target_mastery_after']}% (+{v['target_students_gained']} уч.)."
-        ),
-        lesson_title=f"Поминутный план перенесённого 45-минутного урока повторения ({v['target_goal']})",
+        ktp_decision=decision_ru,
+        lesson_title=f"Поминутный план 45-минутного урока повторения ({v['target_goal']})",
         lesson_goal=f"{v['target_title_ru']} (переход Уровень A → B → C по МОДО-2024 и связка с читательской грамотностью)",
-        lesson_stages=_build_lesson_stages(v["target_goal"], "ru", lesson_winner_label),
+        lesson_stages=_build_lesson_stages(v["target_goal"], "ru"),
         verified_numbers=v,
     )
 
@@ -613,6 +660,7 @@ async def generate_methodologist_pack(
         f"STRICTLY in {lang_name}.\n"
         f"CRITICAL RULE: Do NOT invent or alter ANY number. Use ONLY the exact verified JSON numbers below. "
         f"If is_synthetic_demo is true, explicitly note that data are synthetic demo data. "
+        f"Describe only the hour changes listed in plan_changes; if it is empty, do not propose any transfer. "
         f"If pair_count == 1, note that 1 class per edition does not separate textbook effect from teacher/class effect.\n"
         f"Cite RK Order #399 (16.09.2022, reg #29767, Appendix 52, 5h/week, 170h/year) and MODO-2024 Analytical Report (levels A/B/C).\n\n"
         f"Verified JSON:\n{json.dumps(verified, ensure_ascii=False)}"

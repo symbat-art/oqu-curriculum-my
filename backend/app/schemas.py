@@ -280,6 +280,7 @@ class MethodologistPackRequest(BaseModel):
     hours_delta: int = Field(default=1, ge=0, le=5)
     threshold: float = Field(default=60.0, ge=40.0, le=85.0)
     baseline_tol: float = Field(default=5.0, ge=1.0, le=15.0)
+    custom_allocations: Optional[dict[str, int]] = None
 
 
 class MethodologistPackResponse(BaseModel):

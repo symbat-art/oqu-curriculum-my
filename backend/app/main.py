@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Optional
+from urllib.parse import quote
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
@@ -139,6 +140,7 @@ async def post_methodologist_pack(req: MethodologistPackRequest) -> Methodologis
             donor_goal=req.donor_goal,
             target_goal=req.target_goal,
             hours_delta=req.hours_delta,
+            custom_allocations=req.custom_allocations,
             threshold=req.threshold,
         )
     except ValueError as exc:
@@ -179,7 +181,12 @@ def download_dataset() -> Response:
     return Response(
         content=csv_bytes,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{store.active_source_name}"'},
+        headers={
+            # RFC 5987: HTTP headers are latin-1 only, so non-ASCII names go into filename*
+            "Content-Disposition": (
+                f"attachment; filename=\"dataset.csv\"; filename*=UTF-8''{quote(store.active_source_name)}"
+            )
+        },
     )
 
 

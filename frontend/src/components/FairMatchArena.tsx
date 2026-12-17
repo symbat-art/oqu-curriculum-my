@@ -101,7 +101,7 @@ export function FairMatchArena({
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-brand-700">
             {isKz
-              ? "2-қадам • Симпсон парадоксынан қорғаныс"
+              ? "2-қадам • Басылымдарды әділ салыстыру"
               : "Шаг 2 • Честное сравнение изданий учебников"}
           </span>
           <h2 className="mt-0.5 text-xl font-extrabold text-ink">
@@ -128,11 +128,11 @@ export function FairMatchArena({
             ))}
           </select>
 
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold">
+          <div className="inline-flex max-w-full flex-wrap rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold">
             <button
               type="button"
               onClick={() => setMode("naive")}
-              className={`whitespace-nowrap rounded-lg px-3 py-2 transition ${
+              className={`rounded-lg px-3 py-2 transition sm:whitespace-nowrap ${
                 mode === "naive"
                   ? "bg-rose-700 text-white shadow-sm"
                   : "text-slate-700 hover:text-ink"
@@ -143,7 +143,7 @@ export function FairMatchArena({
             <button
               type="button"
               onClick={() => setMode("fair")}
-              className={`whitespace-nowrap rounded-lg px-3 py-2 transition ${
+              className={`rounded-lg px-3 py-2 transition sm:whitespace-nowrap ${
                 mode === "fair"
                   ? "bg-brand-700 text-white shadow-sm"
                   : "text-slate-700 hover:text-ink"
@@ -233,8 +233,8 @@ export function FairMatchArena({
             <div className="h-60 rounded-xl border border-slate-200 bg-white p-4">
               <div className="mb-2 text-xs font-semibold text-slate-600">
                 {isKz
-                  ? "Шикі орташа балл (5А есебінен бұрмаланған)"
-                  : "Сырой итоговый балл (искажено классом 5А)"}
+                  ? "Шикі орташа балл (бастапқы деңгей ескерілмеген)"
+                  : "Сырой итоговый балл (без учёта входного уровня)"}
               </div>
               <ResponsiveContainer width="100%" height="88%">
                 <BarChart data={naiveChartData}>
@@ -267,7 +267,7 @@ export function FairMatchArena({
         </div>
       ) : (
         <div className="mt-5 space-y-5">
-          {/* Simpson Reversal Banner + Inline Naive->FairMatch Contrast */}
+          {/* Raw-score vs gain contrast banner + Inline Naive->FairMatch Contrast */}
           {comparison.simpson_reversal_detected && mainPair && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -276,8 +276,8 @@ export function FairMatchArena({
                   <div>
                     <h3 className="text-base font-extrabold text-emerald-950">
                       {isKz
-                        ? `Қорытынды кері бұрылды (Симпсон парадоксы): FairMatch-те ${fairWinnerLabel} жеңді!`
-                        : `Переворот вывода (Парадокс Симпсона): в FairMatch побеждает ${fairWinnerLabel}!`}
+                        ? `Қорытынды балл жаңылыстырады: өсім бойынша ${fairWinnerLabel} алда`
+                        : `Итоговый балл вводит в заблуждение: по приросту впереди ${fairWinnerLabel}`}
                     </h3>
                     <p className="mt-1 text-sm text-emerald-900">
                       {isKz

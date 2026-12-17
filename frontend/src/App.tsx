@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import {
   fetchCompareEditions,
@@ -14,6 +14,7 @@ import { HeaderBar } from "./components/HeaderBar";
 import { KtpRebalancer } from "./components/KtpRebalancer";
 import { MethodologistMemo } from "./components/MethodologistMemo";
 import { TaskMapperDrawer } from "./components/TaskMapperDrawer";
+import { TeachingGuide } from "./components/TeachingGuide";
 import type {
   CompareEditionsResponse,
   LangCode,
@@ -44,6 +45,18 @@ export function App() {
   const [memoLoading, setMemoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Hours chosen by the methodologist; kept across goal and threshold changes
+  const allocationsRef = useRef<Record<string, number> | null>(null);
+
+  const applyRebalance = useCallback((reb: RebalanceResponse) => {
+    allocationsRef.current = Object.fromEntries(
+      reb.goals_plan.map((g) => [g.goal_code, g.hours_after])
+    );
+    setRebalance(reb);
+    setIsOptimized(reb.goals_plan.some((g) => g.hours_diff !== 0));
+    setMemoPack(null); // a memo built for another plan would be stale
+  }, []);
+
   useEffect(() => {
     fetchSampleTasks().then(setTasks).catch(() => {});
   }, []);
@@ -51,27 +64,39 @@ export function App() {
   const loadMainData = useCallback(async () => {
     try {
       setError(null);
-      const [ov, cmp, reb] = await Promise.all([
+      const [ov, cmp] = await Promise.all([
         fetchOverview(threshold),
         fetchCompareEditions(selectedGoal, 5.0, threshold),
-        postRebalance({
-          donor_goal: "5.1.2.17",
-          target_goal: "5.1.2.16",
-          hours_delta: isOptimized ? 1 : 0,
-          threshold,
-        }),
       ]);
       setOverview(ov);
       setComparison(cmp);
-      setRebalance(reb);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка загрузки данных с сервера FastAPI");
     }
-  }, [threshold, selectedGoal, isOptimized, datasetVersion]);
+  }, [threshold, selectedGoal, datasetVersion]);
 
   useEffect(() => {
     loadMainData();
   }, [loadMainData]);
+
+  useEffect(() => {
+    let stale = false;
+    const saved = allocationsRef.current;
+    postRebalance(
+      saved
+        ? { custom_allocations: saved, threshold }
+        : { donor_goal: "5.1.2.17", target_goal: "5.1.2.16", hours_delta: 1, threshold }
+    )
+      .then((reb) => {
+        if (!stale) applyRebalance(reb);
+      })
+      .catch((err) => {
+        if (!stale) setError(err instanceof Error ? err.message : "Ошибка расчёта часов");
+      });
+    return () => {
+      stale = true;
+    };
+  }, [threshold, datasetVersion, applyRebalance]);
 
   function handleJumpStep(step: 1 | 2 | 3) {
     setActiveStep(step);
@@ -95,8 +120,7 @@ export function App() {
         hours_delta: 1,
         threshold,
       });
-      setRebalance(reb);
-      setIsOptimized(true);
+      applyRebalance(reb);
     } finally {
       setRebalanceLoading(false);
     }
@@ -111,8 +135,7 @@ export function App() {
         hours_delta: 0,
         threshold,
       });
-      setRebalance(reb);
-      setIsOptimized(false);
+      applyRebalance(reb);
     } finally {
       setRebalanceLoading(false);
     }
@@ -149,8 +172,7 @@ export function App() {
         custom_allocations: allocations,
         threshold,
       });
-      setRebalance(reb);
-      setIsOptimized(reb.goals_plan.some((g) => g.hours_diff !== 0));
+      applyRebalance(reb);
     } finally {
       setRebalanceLoading(false);
     }
@@ -170,6 +192,7 @@ export function App() {
         hours_delta: activeDelta,
         threshold,
         baseline_tol: 5.0,
+        custom_allocations: allocationsRef.current ?? undefined,
       });
       setMemoPack(pack);
     } finally {
@@ -222,6 +245,10 @@ export function App() {
             onJumpToCompare={handleJumpToCompare}
             onOpenTasks={() => setTasksOpen(true)}
           />
+        )}
+
+        {overview && (
+          <TeachingGuide uiLang={uiLang} threshold={threshold} datasetVersion={datasetVersion} />
         )}
 
         {overview && comparison && (
@@ -295,6 +322,8 @@ export function App() {
         uiLang={uiLang}
         onDatasetChanged={() => {
           setMemoPack(null);
+          allocationsRef.current = null;
+          setRebalance(null);
           setDatasetVersion((v) => v + 1);
         }}
       />
