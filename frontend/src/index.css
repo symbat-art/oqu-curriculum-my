@@ -59,9 +59,13 @@
   .no-print {
     display: none !important;
   }
+  /* print only the memo, not the whole studio */
+  main > :not(.print-only-card) {
+    display: none !important;
+  }
   .print-only-card {
     border: 1px solid #cbd5e1 !important;
     box-shadow: none !important;
-    break-inside: avoid;
+    margin: 0 !important;
   }
 }

@@ -444,3 +444,47 @@ def test_hungarian_optimal_matching_and_multipair_loco(reset_store_after_test: T
     assert loco_by_drop["5Е"]["verdict_stable"] is True
     assert loco_by_drop["5Е"]["diff_gain"] is not None
     assert loco_by_drop["5Е"]["ci_low"] > 0.0
+
+
+def test_memo_follows_plan_on_screen(reset_store_after_test: TestClient) -> None:
+    client = reset_store_after_test
+    base = {"5.1.2.14": 2, "5.1.2.15": 2, "5.1.2.16": 1, "5.1.2.17": 3, "5.1.2.18": 2}
+    res = client.post("/api/v1/ai/methodologist-pack", json={"lang": "ru", "custom_allocations": base})
+    assert res.status_code == 200
+    assert "Часы не переносились" in res.json()["ktp_decision"]
+
+    manual = {**base, "5.1.2.14": 3, "5.1.2.17": 2}
+    res = client.post(
+        "/api/v1/ai/methodologist-pack",
+        json={"lang": "ru", "target_goal": "5.1.2.14", "custom_allocations": manual},
+    )
+    assert "5.1.2.14 (2 ч → 3 ч)" in res.json()["ktp_decision"]
+    for stage in res.json()["lesson_stages"]:
+        assert "методик" not in stage["title"]
+
+    two_moves = {**base, "5.1.2.14": 3, "5.1.2.16": 2, "5.1.2.17": 1}
+    res = client.post("/api/v1/ai/methodologist-pack", json={"lang": "ru", "custom_allocations": two_moves})
+    assert "5.1.2.17: 3 ч → 1 ч" in res.json()["ktp_decision"]
+    assert "5.1.2.14: 2 ч → 3 ч" in res.json()["ktp_decision"]
+
+
+def test_offline_classifier_on_sample_tasks(reset_store_after_test: TestClient) -> None:
+    client = reset_store_after_test
+    for task in client.get("/api/v1/tasks").json():
+        for lang in ("ru", "kz"):
+            res = client.post("/api/v1/ai/map-task", json={"task_text": task[f"task_text_{lang}"], "lang": lang})
+            assert res.json()["goal_code"] == task["goal_code"], (task["id"], lang)
+    res = client.post(
+        "/api/v1/ai/map-task",
+        json={"task_text": "Из-за дождя турист прошёл 3/4 пути. Приведите дробь 3/4 к знаменателю 12.", "lang": "ru"},
+    )
+    assert res.json()["goal_code"] == "5.1.2.15"
+
+
+def test_download_with_cyrillic_filename(reset_store_after_test: TestClient) -> None:
+    client = reset_store_after_test
+    body = client.get("/api/v1/dataset/download").content
+    assert client.post("/api/v1/dataset/upload", files={"file": ("данные.csv", body, "text/csv")}).status_code == 200
+    res = client.get("/api/v1/dataset/download")
+    assert res.status_code == 200
+    assert "filename*=UTF-8''" in res.headers["content-disposition"]
